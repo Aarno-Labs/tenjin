@@ -497,6 +497,7 @@ impl<'c> Translation<'c> {
         guided_mutbl: Option<Mutability>,
     ) -> TranslationResult<ConvertedFunctionParam> {
         if self.ast_context.is_va_list(typ.ctype) {
+            self.use_feature("c_variadic");
             let mutbl = typ.mutability();
             let ty = mk().abs_path_ty(vec!["core", "ffi", "VaList"]);
             return Ok(ConvertedFunctionParam { mutbl, ty });

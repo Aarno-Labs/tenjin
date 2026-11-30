@@ -2300,6 +2300,8 @@ impl<'c> Translation<'c> {
         }
 
         if !features.is_empty() {
+            features.sort_unstable();
+            features.dedup();
             pragmas.push(("feature", features));
         }
         pragmas
@@ -3717,6 +3719,7 @@ impl<'c> Translation<'c> {
                         ));
                     }
                     // Translate `va_list` variables to the current Rust `va_list` type and omit the initializer.
+                    self.use_feature("c_variadic");
                     let pat_mut = mk().mutbl().ident_pat(rust_name);
                     let ty = mk_va_list_ty(self.tcfg.edition, None);
                     let local_mut = mk().local(pat_mut, Some(ty), None);
