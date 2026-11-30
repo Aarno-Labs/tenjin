@@ -5,6 +5,7 @@ import json
 import shutil
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import product
+from math import prod
 from pathlib import Path
 from typing import Self
 
@@ -220,6 +221,9 @@ def emit_preset_features(merged_dir: Path, variables: dict, presets: list[dict])
 # ---------------------------------------------------------------------------
 # Combo helpers
 # ---------------------------------------------------------------------------
+MAX_COMBINATIONS = 128
+
+
 @dataclass
 class Configuration:
     """Specification of CMake project cache variables"""
@@ -237,6 +241,13 @@ def load_combinations(config_path: Path) -> tuple[dict, list[dict]]:
     variables = data.configurable_variables
     names = list(variables.keys())
     value_lists = [variables[n] for n in names]
+    combination_count = prod(len(values) for values in value_lists)
+    if combination_count > MAX_COMBINATIONS:
+        raise UserFacingError(
+            f"{config_path} specifies {combination_count} configuration combinations. "
+            f"The input codebase may be compiled at most {MAX_COMBINATIONS} times. "
+            "Reduce the number of configurable variables or values."
+        )
     combos = [dict(zip(names, values)) for values in product(*value_lists)]
     return variables, combos
 
