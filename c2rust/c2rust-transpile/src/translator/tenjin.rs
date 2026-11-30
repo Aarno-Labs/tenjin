@@ -752,7 +752,7 @@ pub fn cast_expr_guided(
 /// This is called from a context that looks like *((T*) ...)
 /// so if the ... looks like &FOO, where T is int/float and FOO has type float/int,
 /// then the overall expression is a bitcast between int and float.
-pub fn is_bitcast_to_int_or_float(
+pub fn is_bitcast_from_int_to_float(
     t: &Translation,
     argkind: &CExprKind,
 ) -> Option<(CTypeKind, CExprId, bool)> {
@@ -773,10 +773,7 @@ pub fn is_bitcast_to_int_or_float(
             //            *(double *)&some_short_var
             // or         *(float  *)&some_u64_var
             // and we're OK for now with having code like that produce a Rust compilation error.
-            if matches!(
-                outer_ty,
-                CTypeKind::Double | CTypeKind::Float | CTypeKind::LongLong | CTypeKind::ULongLong
-            ) {
+            if matches!(outer_ty, CTypeKind::Double | CTypeKind::Float) {
                 let inner_is_signed = t
                     .ast_context
                     .resolve_type(t.c_type_pointee(inner_cqt.ctype).unwrap_or(inner_cqt.ctype))
