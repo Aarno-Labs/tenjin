@@ -1,5 +1,6 @@
 mod common;
 
+use c2rust_rust_tools::RustEdition;
 use c2rust_rust_tools::RustEdition::Edition2024;
 use std::{fs, process::Command};
 
@@ -124,4 +125,71 @@ fn floating_literals_round_in_their_original_type_before_conversion() {
             .arg(&rust_runner),
     );
     successful(&mut Command::new(rust_runner));
+}
+
+#[test]
+fn character_literals_cast_through_integers_before_floats() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("character_casts.c");
+    fs::write(
+        &source,
+        r#"
+        typedef double Real;
+        double global = '0';
+        float float_global = (float)'A';
+        double implicit(void) { return '0'; }
+        float explicit(void) { return (float)'0'; }
+        Real aliased(void) { return (Real)'0'; }
+        double arithmetic(double x) { return x - '0'; }
+        static double identity(double x) { return x; }
+        double argument(void) { return identity('0'); }
+        double wide(void) { return L'\u0100'; }
+        double narrowed(void) { return (signed char)L'\u0180'; }
+        double truncated(void) { return (unsigned char)L'\u0100'; }
+        int check(void) {
+            return global != 48.0 || float_global != 65.0f ||
+                implicit() != 48.0 || explicit() != 48.0f || aliased() != 48.0 ||
+                arithmetic(50.0) != 2.0 || argument() != 48.0 || wide() != 256.0 ||
+                narrowed() != -128.0 || truncated() != 0.0;
+        }
+        "#,
+    )
+    .unwrap();
+    let native = dir.path().join("native.c");
+    fs::write(
+        &native,
+        "#include \"character_casts.c\"\nint main(void) { return check(); }",
+    )
+    .unwrap();
+    let c_runner = dir.path().join("c_runner");
+    successful(Command::new("cc").arg(native).arg("-o").arg(&c_runner));
+    successful(&mut Command::new(c_runner));
+
+    let (_commands_dir, commands) = c2rust_transpile::create_temp_compile_commands(&[source]);
+    for &edition in RustEdition::ALL {
+        let translated = dir.path().join(edition.as_str());
+        let mut config = common::config(edition, serde_json::json!({}));
+        config.output_dir = Some(translated.clone());
+        c2rust_transpile::transpile(config, &commands, &[]);
+        let runner = translated.join("runner.rs");
+        fs::write(
+            &runner,
+            "#[path = \"src/character_casts.rs\"] mod translated; fn main() { assert_eq!(unsafe { translated::check() }, 0); }",
+        )
+        .unwrap();
+        let executable = translated.join("runner");
+        successful(
+            Command::new("rustc")
+                .args([
+                    edition.toolchain(),
+                    "--edition",
+                    edition.as_str(),
+                    "-Awarnings",
+                ])
+                .arg(runner)
+                .arg("-o")
+                .arg(&executable),
+        );
+        successful(&mut Command::new(executable));
+    }
 }
