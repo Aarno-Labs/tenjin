@@ -214,6 +214,7 @@ impl TypeConverter {
         pg: &crate::translator::ParsedGuidance,
     ) -> TranslationResult<Box<Type>> {
         if self.translate_valist && ctxt.is_va_list(ctype) {
+            self.features.insert("c_variadic");
             return Ok(mk_va_list_ty(self.edition, None));
         }
 
@@ -363,6 +364,9 @@ impl TypeConverter {
         pg: &crate::translator::ParsedGuidance,
     ) -> TranslationResult<Box<Type>> {
         if ctxt.is_va_list(ctype) {
+            // A callback signature can use VaList without any variadic
+            // function definition to enable its library feature gate.
+            self.features.insert("c_variadic");
             // va_list parameters are translated as VaList rather than VaListImpl
             let ty = mk().abs_path_ty(vec!["core", "ffi", "VaList"]);
             return Ok(ty);
