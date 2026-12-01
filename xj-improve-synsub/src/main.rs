@@ -56,6 +56,7 @@ fn main() -> Result<()> {
     rw.add_expr_rewrite(Rewriter::rewrite_atone_of_slice);
     rw.add_expr_rewrite(Rewriter::rewrite_scanf_variants);
     rw.add_expr_rewrite(Rewriter::rewrite_usleep);
+    rw.add_expr_rewrite(Rewriter::rewrite_overflowing_integer_arithmetic_as_float);
     rw.add_expr_rewrite(Rewriter::strip_as_c_float_of_int_literals);
     rw.add_expr_rewrite(Rewriter::rewrite_cstr_ctor_over_if);
     rw.add_expr_rewrite(Rewriter::rewrite_memset_on_slice_or_array);
