@@ -507,24 +507,26 @@ def run_whiteout_clippy_no_effect_paths(root: Path, dir: Path) -> None:
 
 
 def run_trivial_numeric_casts_improvement(root: Path, dir: Path) -> None:
-    """Remove trivial numeric casts, as reported by clippy."""
+    """Remove trivial numeric casts reported by clippy when the result still builds."""
 
     # Stats
-    cargo_check_runs = 0
-    cargo_check_failures = 0
+    cargo_build_runs = 0
+    cargo_build_failures = 0
     cargo_clippy_runs = 0
 
-    def run_check(cwd: Path) -> bool:
-        nonlocal cargo_check_runs, cargo_check_failures
-        cargo_check_runs += 1
+    def run_build(cwd: Path) -> bool:
+        nonlocal cargo_build_runs, cargo_build_failures
+        cargo_build_runs += 1
+        # Removing casts can make integer arithmetic default to i32 and overflow.
+        # cargo check misses these errors; they are found during code generation.
         cp = hermetic.run_cargo_on_translated_code(
-            ["check"],
+            ["build"],
             cwd=cwd,
             check=False,
             capture_output=True,
         )
         if cp.returncode != 0:
-            cargo_check_failures += 1
+            cargo_build_failures += 1
             return False
         return True
 
@@ -655,7 +657,7 @@ def run_trivial_numeric_casts_improvement(root: Path, dir: Path) -> None:
             return []
 
         rewriters = apply_removals(casts)
-        if run_check(dir):
+        if run_build(dir):
             # All good, leave applied.
             return []
 
@@ -698,8 +700,8 @@ def run_trivial_numeric_casts_improvement(root: Path, dir: Path) -> None:
         # in case clippy didn't feed us all the trivial casts in one go.
 
     print(
-        f"TENJIN: Trivial numeric cast removal: Ran cargo clippy+check {cargo_clippy_runs}+{cargo_check_runs} times,"
-        f" with {cargo_check_failures} failures."
+        f"TENJIN: Trivial numeric cast removal: Ran cargo clippy+build {cargo_clippy_runs}+{cargo_build_runs} times,"
+        f" with {cargo_build_failures} failures."
     )
     print(f"TENJIN: Trivial numeric cast removal: Removed {removed_count} casts.")
 
