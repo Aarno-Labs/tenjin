@@ -791,10 +791,10 @@ impl Builder {
         }
 
         let mut target_expr = e;
-        // If the expression is itself a cast of an integer literal, and the
-        // inner cast does not change the value, we can omit the inner cast.
+        // Repeated casts to the same type are redundant. For literals, omit
+        // the inner cast only if it preserves the value and leaves a valid cast.
         if let Expr::Cast(inner) = &*target_expr {
-            if inner.ty == t || tenjin::int_lit_cast_never_truncates(&inner.expr, &inner.ty) {
+            if inner.ty == t || tenjin::literal_cast_can_be_elided(&inner.expr, &inner.ty, &t) {
                 // If the inner cast is redundant, we can just return the inner expression.
                 target_expr = inner.expr.clone();
             }
@@ -2442,16 +2442,22 @@ fn parenthesize_if_necessary(mut outer: Expr) -> Expr {
 mod tenjin {
     use super::*;
 
-    pub fn int_lit_cast_never_truncates(e: &Expr, t: &Type) -> bool {
+    pub fn literal_cast_can_be_elided(e: &Expr, inner_ty: &Type, outer_ty: &Type) -> bool {
         if let Expr::Lit(lit) = e {
             match &lit.lit {
                 Lit::Char(clit) => {
-                    if let Some(max) = int_type_signed_max(t) {
+                    // Rust requires an intermediate integer cast for char-to-float
+                    // and char-to-pointer conversions. Elide it only when the
+                    // outer type is also a known integer (or char) type.
+                    if int_type_signed_max(outer_ty).is_none() {
+                        return false;
+                    }
+                    if let Some(max) = int_type_signed_max(inner_ty) {
                         return clit.value() as i64 <= max;
                     }
                 }
                 Lit::Int(ilit) => {
-                    if let Some(max) = int_type_signed_max(t) {
+                    if let Some(max) = int_type_signed_max(inner_ty) {
                         // If the literal is an integer literal and the target type is
                         // a signed integer type, check if the literal fits into the
                         // target type.

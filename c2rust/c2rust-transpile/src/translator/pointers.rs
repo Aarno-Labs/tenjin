@@ -323,7 +323,7 @@ impl<'c> Translation<'c> {
         }
 
         if let Some((dst_tykind, inner_exp, inner_is_signed)) =
-            tenjin::is_bitcast_to_int_or_float(self, arg_expr_kind)
+            tenjin::is_bitcast_from_int_to_float(self, arg_expr_kind)
         {
             return self
                 .convert_expr(ctx.used().not_needs_address(), inner_exp, None)?
@@ -347,6 +347,15 @@ impl<'c> Translation<'c> {
                                 val
                             }],
                         )),
+                        _ => Err(TranslationError::generic(
+                            "Unexpected type in bitcast deref",
+                        )),
+                    }
+                });
+        }
+
+        // TENJIN-TODO: restore float-to-int handling
+        /*
                         // TENJIN-TODO(intsizes): be more robust about determining actual int sizes
                         CTypeKind::ULongLong => {
                             // emit e.g. val.to_bits()
@@ -359,12 +368,7 @@ impl<'c> Translation<'c> {
                                 mk().path_ty(vec!["i64".to_string()]),
                             ))
                         }
-                        _ => Err(TranslationError::generic(
-                            "Unexpected type in bitcast deref",
-                        )),
-                    }
-                });
-        }
+        */
 
         self.convert_expr(ctx.used().not_needs_address(), arg, None)?
             .try_map(|val: Box<Expr>| {
