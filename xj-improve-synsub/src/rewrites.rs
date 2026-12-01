@@ -1612,6 +1612,28 @@ impl Rewriter {
         Some((lit_float_expr, Depth::Limited(0)))
     }
 
+    /// Widen constant integer arithmetic that would overflow before a float cast.
+    /// Only unsuffixed literals and `+`, `-`, `*` are accepted; every
+    /// intermediate value must fit in i64.
+    pub fn rewrite_overflowing_integer_arithmetic_as_float(
+        &self,
+        _symbols: &SymbolTable,
+        expr: &Expr,
+    ) -> Option<(Expr, Depth)> {
+        let Expr::Cast(cast) = expr else {
+            return None;
+        };
+        float_width(&cast.ty)?;
+        let (_, overflows_i32) = unsuffixed_integer_arithmetic(&cast.expr)?;
+        if !overflows_i32 {
+            return None;
+        }
+
+        let mut replacement = cast.clone();
+        syn::visit_mut::VisitMut::visit_expr_mut(&mut SuffixI64, &mut replacement.expr);
+        Some((Expr::Cast(replacement), Depth::Unlimited))
+    }
+
     /// Coerce supported string-like inputs into `u8` slice expressions.
     ///
     /// Handles:
@@ -2434,6 +2456,49 @@ fn is_xj_zstr_type(ty: &Type, name: &str) -> bool {
 
 fn is_c_float_type(ty: &syn::Type) -> bool {
     matches!(ty, syn::Type::Path(path) if path.path.segments.last().is_some_and(|segment| segment.ident == "c_float"))
+}
+
+/// Evaluate only closed, unsuffixed arithmetic whose intermediates fit in i64.
+/// Track i32 overflow at each operation, even when the final result fits in i32.
+fn unsuffixed_integer_arithmetic(expr: &Expr) -> Option<(i64, bool)> {
+    match expr {
+        Expr::Paren(paren) => unsuffixed_integer_arithmetic(&paren.expr),
+        Expr::Group(group) => unsuffixed_integer_arithmetic(&group.expr),
+        Expr::Lit(ExprLit {
+            lit: syn::Lit::Int(literal),
+            ..
+        }) if literal.suffix().is_empty() => Some((literal.base10_parse().ok()?, false)),
+        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => {
+            let (value, overflow) = unsuffixed_integer_arithmetic(&unary.expr)?;
+            let value = value.checked_neg()?;
+            Some((value, overflow || i32::try_from(value).is_err()))
+        }
+        Expr::Binary(binary) => {
+            let (left, left_overflow) = unsuffixed_integer_arithmetic(&binary.left)?;
+            let (right, right_overflow) = unsuffixed_integer_arithmetic(&binary.right)?;
+            let value = match binary.op {
+                syn::BinOp::Add(_) => left.checked_add(right)?,
+                syn::BinOp::Sub(_) => left.checked_sub(right)?,
+                syn::BinOp::Mul(_) => left.checked_mul(right)?,
+                _ => return None,
+            };
+            let overflow = left_overflow
+                || right_overflow
+                || i32::try_from(left).is_err()
+                || i32::try_from(right).is_err()
+                || i32::try_from(value).is_err();
+            Some((value, overflow))
+        }
+        _ => None,
+    }
+}
+
+struct SuffixI64;
+
+impl syn::visit_mut::VisitMut for SuffixI64 {
+    fn visit_lit_int_mut(&mut self, literal: &mut LitInt) {
+        *literal = LitInt::new(&format!("{literal}i64"), literal.span());
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

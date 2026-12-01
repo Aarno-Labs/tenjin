@@ -4,9 +4,57 @@ from subprocess import CalledProcessError, CompletedProcess
 
 import pytest
 
+import hermetic
 import ingest_tracking
 import repo_root
 import translation_improvement
+
+
+def test_trivial_cast_removal_preserves_casts_needed_to_prevent_overflow(tmp_path: Path):
+    source = tmp_path / "src" / "main.rs"
+    source.parent.mkdir()
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "cast_removal_overflow"\nversion = "0.1.0"\nedition = "2021"\n',
+        encoding="utf-8",
+    )
+    original = """#![allow(non_camel_case_types)]
+type sqlite_int64 = ::core::ffi::c_longlong;
+type i64_0 = sqlite_int64;
+
+fn bounds() -> (f64, f64) {
+    (
+        (-21086676 as i64_0 * 10000 as i64_0) as ::core::ffi::c_double,
+        (25340230 as i64_0 * 10000 as i64_0 + 799 as i64_0) as ::core::ffi::c_double,
+    )
+}
+fn harmless() -> i64 { 42 as i64 }
+fn main() {
+    assert_eq!(bounds(), (-210866760000.0, 253402300799.0));
+    assert_eq!(harmless(), 42);
+}
+"""
+    source.write_text(original, encoding="utf-8")
+    hermetic.run_cargo_on_translated_code(["build"], cwd=tmp_path, capture_output=True)
+
+    # Removing all the casts passes type checking but fails during code generation.
+    source.write_text(original.replace(" as i64_0", ""), encoding="utf-8")
+    hermetic.run_cargo_on_translated_code(["check"], cwd=tmp_path, capture_output=True)
+    failed_build = hermetic.run_cargo_on_translated_code(
+        ["build"], cwd=tmp_path, check=False, capture_output=True
+    )
+    assert failed_build.returncode != 0
+    assert b"attempt to compute `-21086676_i32 * 10000_i32`" in failed_build.stderr
+    assert b"attempt to compute `25340230_i32 * 10000_i32`" in failed_build.stderr
+
+    source.write_text(original, encoding="utf-8")
+    translation_improvement.run_trivial_numeric_casts_improvement(
+        repo_root.find_repo_root_dir_Path(), tmp_path
+    )
+
+    hermetic.run_cargo_on_translated_code(["run", "--quiet"], cwd=tmp_path, capture_output=True)
+    rewritten = source.read_text(encoding="utf-8")
+    assert " as i64_0" in rewritten
+    assert "42 as i64" not in rewritten
 
 
 def test_synsub_leaves_print_macros_alone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
